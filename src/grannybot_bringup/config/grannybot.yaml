@@ -23,7 +23,7 @@ grannybot_brain:
     checkin_delay_s: 3.0
     gesture_timeout_s: 12.0
     camera_tilt_id: 2                # tilt channel verified on GrannyBot
-    camera_tilt_min_pulse: 1500      # verified center, in microseconds
+    camera_tilt_min_pulse: 1400      # verified upward position, in microseconds
     camera_tilt_max_pulse: 1650      # verified downward position
     camera_tilt_initial_pulse: 1500  # estimate before the first automatic move
     dry_run_alert: true
