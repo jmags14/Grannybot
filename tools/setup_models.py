@@ -9,12 +9,20 @@ os.makedirs(MODELS, exist_ok=True)
 
 POSE_URL = ("https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
             "pose_landmarker_lite/float16/latest/pose_landmarker_lite.task")
+GESTURE_URL = ("https://storage.googleapis.com/mediapipe-models/gesture_recognizer/"
+               "gesture_recognizer/float16/1/gesture_recognizer.task")
 VOSK_URL = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
 
 pose_path = os.path.join(MODELS, "pose_landmarker_lite.task")
 if not os.path.exists(pose_path):
     print("Downloading MediaPipe pose model...")
     urllib.request.urlretrieve(POSE_URL, pose_path)
+
+gesture_path = os.path.join(MODELS, "gesture_recognizer.task")
+if not os.path.exists(gesture_path):
+    print("Downloading the hand gesture model...")
+    urllib.request.urlretrieve(GESTURE_URL, gesture_path + ".tmp")
+    os.replace(gesture_path + ".tmp", gesture_path)
 
 vosk_dir = os.path.join(MODELS, "vosk-model-small-en-us-0.15")
 if not os.path.isdir(vosk_dir):

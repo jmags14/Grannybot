@@ -44,7 +44,8 @@ def _largest(boxes: np.ndarray) -> int:
 def _empty(bbox_px, W, H):
     x1, y1, x2, y2 = (float(v) for v in bbox_px)
     return {"bbox": (x1 / W, y1 / H, x2 / W, y2 / H), "bbox_px": (x1, y1, x2, y2),
-            "torso_angle": None, "hip_y": None, "points": None, "skeleton": None}
+            "torso_angle": None, "hip_y": None, "points": None, "skeleton": None,
+            "image_aspect": W / H, "wrists": [], "person_count": 1, "arms": None}
 
 
 class YoloPoseDetector:
@@ -66,12 +67,17 @@ class YoloPoseDetector:
         boxes = r.boxes.xyxy.cpu().numpy()
         i = _largest(boxes)                               # biggest box = closest person
         out = _empty(boxes[i], W, H)
+        out["person_count"] = len(boxes)
         if r.keypoints is None or r.keypoints.xy is None or len(r.keypoints.xy) <= i:
             return out
         xy = r.keypoints.xy[i].cpu().numpy()             # (17, 2) pixels
         kc = r.keypoints.conf
         conf = kc[i].cpu().numpy() if kc is not None else np.ones(len(xy))
         out["skeleton"] = [tuple(p) for p, c in zip(xy.astype(int), conf) if c >= self.kpt_conf]
+        out["wrists"] = [tuple(xy[j]) for j in (9, 10) if conf[j] >= self.kpt_conf]
+        arm_indices = (5, 6, 7, 8, 9, 10)
+        if min(conf[j] for j in arm_indices) >= self.kpt_conf:
+            out["arms"] = tuple(tuple(xy[j]) for j in arm_indices)
         idx = (self.L_SH, self.R_SH, self.L_HIP, self.R_HIP)
         if min(conf[j] for j in idx) < self.kpt_conf:
             return out                                    # torso hidden: box shape only
@@ -115,6 +121,7 @@ class YoloMediaPipeDetector:
         x1, y1, x2, y2 = boxes[_largest(boxes)]
         out = _empty((x1, y1, x2, y2), W, H)
 
+        out["person_count"] = len(boxes)
         pw, ph = (x2 - x1) * 0.15, (y2 - y1) * 0.15      # pad crop so whole body is in it
         cx1, cy1 = int(max(0, x1 - pw)), int(max(0, y1 - ph))
         cx2, cy2 = int(min(W, x2 + pw)), int(min(H, y2 + ph))
@@ -131,6 +138,10 @@ class YoloMediaPipeDetector:
         def pt(j):
             return (cx1 + lm[j].x * cw, cy1 + lm[j].y * ch)
 
+        arm_indices = (11, 12, 13, 14, 15, 16)
+        if min(lm[j].visibility for j in arm_indices) >= self.vis:
+            out["arms"] = tuple(pt(j) for j in arm_indices)
+        out["wrists"] = [pt(j) for j in (15, 16) if lm[j].visibility >= self.vis]
         out["skeleton"] = [tuple(int(v) for v in pt(j)) for j in range(len(lm)) if lm[j].visibility >= self.vis]
         idx = (self.L_SH, self.R_SH, self.L_HIP, self.R_HIP)
         if min(lm[j].visibility for j in idx) < self.vis:
