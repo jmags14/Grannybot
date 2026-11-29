@@ -22,8 +22,8 @@ grannybot_brain:
     gesture_checkin: true            # speaker prompt, camera response
     checkin_delay_s: 3.0
     gesture_timeout_s: 12.0
-    camera_tilt_id: 1                # MentorPi monocular pan-tilt
-    camera_floor_pulse: 1850         # Hiwonder floor-view preset, in microseconds
+    camera_tilt_id: 2                # tilt channel verified on GrannyBot
+    camera_floor_pulse: 1650         # downward pulse verified on GrannyBot, in microseconds
     camera_watch_pulse: 1500         # re-center after the check-in
     dry_run_alert: true
     log_dir: /home/ubuntu/grannybot_logs

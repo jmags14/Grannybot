@@ -49,7 +49,7 @@ class BrainNode(Node):
         self.declare_parameter("gesture_checkin", False)
         self.declare_parameter("gesture_timeout_s", 12.0)
         self.declare_parameter("camera_tilt_id", 0)
-        self.declare_parameter("camera_floor_pulse", 1850)
+        self.declare_parameter("camera_floor_pulse", 1650)
         self.declare_parameter("camera_watch_pulse", 1500)
         self.declare_parameter("fake_checkin_answer", NO_RESPONSE)
         self.declare_parameter("fake_checkin_delay_s", 5.0)
@@ -138,6 +138,10 @@ class BrainNode(Node):
             return
         from ros_robot_controller_msgs.msg import PWMServoState, SetPWMServoState
 
+        if self.tilt_pub.get_subscription_count() == 0:
+            self.get_logger().warn("The camera tilt driver is unavailable")
+            self.tilted = False
+            return
         pulse = self.floor_pulse if floor else self.watch_pulse
         self.tilt_pub.publish(SetPWMServoState(
             duration=0.5, state=[PWMServoState(id=[self.tilt_id], position=[pulse])]))
