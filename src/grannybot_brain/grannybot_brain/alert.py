@@ -71,13 +71,17 @@ def call_caregivers(message: str, wait_per_call_s: int = 75, poll_s: float = 3.0
     attempts = []
     for _ in range(rounds):
         for to in phones:
-            call = client.calls.create(to=to, from_=from_, twiml=_twiml(message), timeout=30)
-            status, end = "queued", time.time() + wait_per_call_s
-            while time.time() < end:
-                time.sleep(poll_s)
-                status = client.calls(call.sid).fetch().status
-                if status == "completed" or status in FAILED_STATUSES:
-                    break
+            try:
+                call = client.calls.create(to=to, from_=from_, twiml=_twiml(message), timeout=30)
+                status, end = "queued", time.monotonic() + wait_per_call_s
+                while time.monotonic() < end:
+                    time.sleep(poll_s)
+                    status = client.calls(call.sid).fetch().status
+                    if status == "completed" or status in FAILED_STATUSES:
+                        break
+            except Exception as exc:
+                attempts.append({"to": to, "status": "error", "error": str(exc)})
+                continue
             attempts.append({"to": to, "status": status})
             print(f"[alert] call to {to}: {status}")
             if status in ("completed", "in-progress"):
@@ -116,6 +120,15 @@ def send_email(message: str) -> dict:
     return {"sent_to": _emails()}
 
 
+def notification_delivered(result: dict) -> bool:
+    """Require call success when calling was attempted; otherwise accept email or SMS submission."""
+    if result.get("dry_run"):
+        return True
+    if "answered" in result or "call_error" in result:
+        return bool(result.get("answered"))
+    return bool(result.get("email", {}).get("sent_to") or result.get("sms"))
+
+
 def send_alert(reason: str, place: Optional[str] = None) -> dict:
     """Blocking (can take a couple of minutes if nobody answers). Run it in a thread."""
     load_env()
@@ -125,7 +138,9 @@ def send_alert(reason: str, place: Optional[str] = None) -> dict:
     email_ok = bool(os.getenv("EMAIL_USER") and os.getenv("EMAIL_APP_PASSWORD") and _emails())
     twilio_ok = all(os.getenv(k) for k in
                     ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER")) and _phones()
-    if not email_ok and not twilio_ok:
+    call_enabled = twilio_ok and os.getenv("CALL_CAREGIVERS", "true").lower() == "true"
+    sms_enabled = twilio_ok and os.getenv("SEND_SMS", "false").lower() == "true"
+    if not (email_ok or call_enabled or sms_enabled):
         print("[ALERT] no alert channel configured, fill in .env (see .env.example)")
         result["error"] = "not configured"
         return result
@@ -134,16 +149,16 @@ def send_alert(reason: str, place: Optional[str] = None) -> dict:
             result["email"] = send_email(message)
         except Exception as e:
             result["email_error"] = f"{e} ({FAILED_EMAIL_HINT})"
-    if twilio_ok:
-        try:
-            result.update(call_caregivers(message))
-        except Exception as e:
-            result["call_error"] = str(e)
-    if twilio_ok and os.getenv("SEND_SMS", "false").lower() == "true":
+    if sms_enabled:
         try:
             result["sms"] = send_sms(message)
         except Exception as e:
             result["sms_error"] = str(e)
+    if call_enabled:
+        try:
+            result.update(call_caregivers(message))
+        except Exception as e:
+            result["call_error"] = str(e)
     print(f"[ALERT] result: {result}")
     return result
 

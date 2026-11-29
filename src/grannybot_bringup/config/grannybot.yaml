@@ -8,19 +8,27 @@ grannybot_fall_detector:
     # Find it: `ros2 topic list | grep -i image`, then `ros2 topic hz <name>`.
     # Depth-camera kit (Hiwonder docs): /ascamera/camera_publisher/rgb0/image
     # Monocular kit: check after starting the camera; often ends in image_raw.
-    image_topic: /image_raw          # TODO: set to your MentorPi camera topic
+    image_topic: /ascamera/camera_publisher/rgb0/image
     detector: pose                   # pose = yolo11n-pose, mediapipe = yolo11n + MediaPipe
     weights: ""                      # "" = default; yolo11n-pose_ncnn_model on the Pi is faster
     every_n: 2
     imgsz: 320
     camera_hfov_deg: 120.0           # measure your camera (docs/03 section 7)
     publish_debug: true
+    gesture_enabled: true
+    thumbs_up_score: 0.55
+    open_palm_score: 0.60
 
 grannybot_brain:
   ros__parameters:
-    no_voice: false                  # true = no mic/speaker (uses fake_checkin_answer)
-    fake_checkin_answer: NO_RESPONSE
-    dry_run_alert: false             # true = print the alert instead of emailing/calling
+    gesture_checkin: true            # speaker prompt, camera response
+    checkin_delay_s: 3.0
+    gesture_timeout_s: 12.0
+    camera_tilt_id: 2                # tilt channel verified on GrannyBot
+    camera_tilt_min_pulse: 1400      # verified upward position, in microseconds
+    camera_tilt_max_pulse: 1650      # verified downward position
+    camera_tilt_initial_pulse: 1500  # estimate before the first automatic move
+    dry_run_alert: true
     log_dir: /home/ubuntu/grannybot_logs
 
 grannybot_nav_commander:
@@ -41,7 +49,7 @@ grannybot_button:
 
 grannybot_health_check:
   ros__parameters:
-    image_topic: /image_raw          # keep the same as grannybot_fall_detector.image_topic
+    image_topic: /ascamera/camera_publisher/rgb0/image
     scan_topic: /scan_raw
     cmd_vel_topic: /controller/cmd_vel
     map_frame: map

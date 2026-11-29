@@ -21,6 +21,7 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
 from std_msgs.msg import Bool, Float32, String
 
+from .arm_gestures import arm_command
 from .detectors import make_detector
 from .fall_logic import FallLogic
 from .pipeline import draw, observation_from
@@ -37,6 +38,9 @@ class FallNode(Node):
         p("imgsz", 320)
         p("camera_hfov_deg", 120.0)      # MentorPi camera is very wide; measure yours
         p("publish_debug", True)
+        p("gesture_enabled", False)
+        p("thumbs_up_score", 0.55)
+        p("open_palm_score", 0.60)
         g = lambda n: self.get_parameter(n).value  # noqa: E731
 
         self.every_n = int(g("every_n"))
@@ -47,15 +51,32 @@ class FallNode(Node):
         self.bridge = CvBridge()
         self.count = 0
         self.last_state = None
+        self.gesture_active = False
+        self.motion_gestures = bool(g("gesture_enabled"))
+        self.motion_gesture_pub = self.create_publisher(String, "/grannybot/vision/motion_gesture", 1)
+        self.gesture = None
+        if g("gesture_enabled"):
+            from .gestures import GestureRecognizer
+            try:
+                self.gesture = GestureRecognizer(g("thumbs_up_score"), g("open_palm_score"))
+            except Exception as exc:
+                self.get_logger().error(f"Gesture recognition unavailable: {exc}")
+            self.create_subscription(Bool, "/grannybot/checkin/gesture_active",
+                                     self.on_gesture_active, 10)
+        self.gesture_pub = self.create_publisher(String, "/grannybot/checkin/gesture", 1)
 
         self.state_pub = self.create_publisher(String, "/grannybot/vision/fall_state", 10)
         self.reason_pub = self.create_publisher(String, "/grannybot/vision/fall_reason", 10)
         self.last_reason = None
         self.seen_pub = self.create_publisher(Bool, "/grannybot/vision/person_seen", 10)
+        self.vertical_pub = self.create_publisher(Float32, "/grannybot/vision/person_vertical", 1)
         self.bearing_pub = self.create_publisher(Float32, "/grannybot/vision/person_bearing", 10)
         self.debug_pub = self.create_publisher(Image, "/grannybot/vision/debug_image", 2)
         self.create_subscription(Image, g("image_topic"), self.on_image, qos_profile_sensor_data)
         self.get_logger().info(f"detector={g('detector')} listening on {g('image_topic')}")
+
+    def on_gesture_active(self, msg: Bool):
+        self.gesture_active = msg.data
 
     def on_image(self, msg: Image):
         self.count += 1
@@ -76,6 +97,23 @@ class FallNode(Node):
         if det:
             cx = (det["bbox"][0] + det["bbox"][2]) / 2
             self.bearing_pub.publish(Float32(data=float((0.5 - cx) * self.hfov)))
+        y = float("nan")
+        if det and det["person_count"] == 1:
+            y = (det["bbox"][1] + det["bbox"][3]) / 2
+        self.vertical_pub.publish(Float32(data=float(y)))
+        if self.motion_gestures:
+            command = arm_command(det["arms"]) if det and det["person_count"] == 1 else ""
+            if command == "RESUME" and state != "UPRIGHT":
+                command = ""
+            self.motion_gesture_pub.publish(String(data=command))
+        if self.gesture_active and self.gesture:
+            try:
+                response = self.gesture.detect(frame, det)
+            except Exception as exc:
+                self.get_logger().error(f"Gesture recognition failed: {exc}")
+                self.gesture = None
+            else:
+                self.gesture_pub.publish(String(data=response))
         if self.publish_debug and self.debug_pub.get_subscription_count() > 0:
             out = draw(frame.copy(), det, state, self.logic.reason)
             self.debug_pub.publish(self.bridge.cv2_to_imgmsg(out, encoding="bgr8"))
