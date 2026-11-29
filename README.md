@@ -29,8 +29,8 @@ ros2 run grannybot_bringup health_check --ros-args --params-file src/grannybot_b
 ## MentorPi gesture check-in
 
 On the MentorPi, GrannyBot waits at least three seconds from a confirmed fall. With
-navigation enabled it also waits for the approach to finish or time out. It tilts the
-camera down and asks for a thumbs-up if the person is okay or an open palm if they
+navigation enabled it also waits for the approach to finish or time out. It adjusts the
+camera to keep the person vertically framed and asks for a thumbs-up if the person is okay or an open palm if they
 need help. A steady gesture is required. Hold crossed forearms in an **X** in front
 of your chest for two seconds to pause movement. While paused, stand upright and
 raise both arms in a wide **Y** for two seconds to resume. A movement pause keeps
@@ -51,7 +51,8 @@ source install/setup.bash
 ros2 launch grannybot_bringup grannybot.launch.py nav:=false button:=false
 ```
 
-Verify the camera's tilt channel and floor/watch positions against your mount.
+Verify the tilt channel and its safe pulse range against your mount. The camera
+holds position when the person is centered or the camera loses a reliable target.
 The camera topic and servo settings are in `src/grannybot_bringup/config/grannybot.yaml`.
 Set `GRANNYBOT_AUDIO_SINK` in the local `.env` to pick a specific audio output.
 

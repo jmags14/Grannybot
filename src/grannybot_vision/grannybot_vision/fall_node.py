@@ -67,6 +67,7 @@ class FallNode(Node):
         self.reason_pub = self.create_publisher(String, "/grannybot/vision/fall_reason", 10)
         self.last_reason = None
         self.seen_pub = self.create_publisher(Bool, "/grannybot/vision/person_seen", 10)
+        self.vertical_pub = self.create_publisher(Float32, "/grannybot/vision/person_vertical", 1)
         self.bearing_pub = self.create_publisher(Float32, "/grannybot/vision/person_bearing", 10)
         self.debug_pub = self.create_publisher(Image, "/grannybot/vision/debug_image", 2)
         self.create_subscription(Image, g("image_topic"), self.on_image, qos_profile_sensor_data)
@@ -94,6 +95,10 @@ class FallNode(Node):
         if det:
             cx = (det["bbox"][0] + det["bbox"][2]) / 2
             self.bearing_pub.publish(Float32(data=float((0.5 - cx) * self.hfov)))
+        y = float("nan")
+        if det and det["person_count"] == 1:
+            y = (det["bbox"][1] + det["bbox"][3]) / 2
+        self.vertical_pub.publish(Float32(data=float(y)))
         if self.motion_gestures:
             command = arm_command(det["arms"]) if det and det["person_count"] == 1 else ""
             if command == "RESUME" and state != "UPRIGHT":

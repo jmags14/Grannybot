@@ -76,3 +76,17 @@ def test_sms_only_submission_completes_alert_attempt():
 
     assert notification_delivered({"sms": ["SM123"]})
     assert not notification_delivered({"sms_error": "provider unavailable"})
+
+
+def test_tilt_tracker_centers_only_fresh_observations_and_respects_range():
+    from grannybot_brain.tilt_tracker import TiltTracker
+
+    tilt = TiltTracker(1500, 1650, 1615)
+    assert tilt.propose(0.5, 1.0, 1.0) is None
+    assert tilt.propose(float("nan"), 1.0, 1.0) is None
+    assert tilt.propose(0.9, 1.0, 2.0) is None
+    assert tilt.propose(0.9, 2.0, 2.0) == 1650
+    tilt.moved(1650, 2.0)
+    assert tilt.propose(0.1, 2.2, 2.2) is None
+    assert tilt.propose(0.9, 2.6, 2.6) is None
+    assert tilt.propose(0.1, 2.6, 2.6) == 1615

@@ -19,8 +19,8 @@ Parameters:
   checkin_delay_s       minimum wait after a confirmed fall
   approach_enabled      command the base to approach when navigation is available
   camera_tilt_id        Hiwonder PWM channel (0 disables tilt)
-  camera_floor_pulse    pulse width for looking at the floor
-  camera_watch_pulse    pulse width for normal monitoring
+  camera_tilt_min_pulse and camera_tilt_max_pulse bound automatic tracking
+  camera_tilt_initial_pulse is the starting pulse estimate
   fake_checkin_answer   OK | HELP | NO_RESPONSE, used when no_voice is true (testing/sim)
   fake_checkin_delay_s  how long the fake check-in "takes"
   dry_run_alert         print the alert instead of placing a real call (testing/sim)
@@ -33,12 +33,13 @@ import time
 
 import rclpy
 from rclpy.node import Node
-from std_msgs.msg import Bool, Empty, String
+from std_msgs.msg import Bool, Empty, Float32, String
 
 from .alert import send_alert
-from .brain import CHECK_IN, NO_RESPONSE, Brain, BrainConfig
+from .brain import APPROACH, CHECK_IN, NO_RESPONSE, WATCH, Brain, BrainConfig
 from .held_gesture import HeldGesture
 from .prompt import play_prompt
+from .tilt_tracker import TiltTracker
 from .paths import load_env
 
 
@@ -49,8 +50,9 @@ class BrainNode(Node):
         self.declare_parameter("gesture_checkin", False)
         self.declare_parameter("gesture_timeout_s", 12.0)
         self.declare_parameter("camera_tilt_id", 0)
-        self.declare_parameter("camera_floor_pulse", 1650)
-        self.declare_parameter("camera_watch_pulse", 1500)
+        self.declare_parameter("camera_tilt_min_pulse", 1500)
+        self.declare_parameter("camera_tilt_max_pulse", 1650)
+        self.declare_parameter("camera_tilt_initial_pulse", 1500)
         self.declare_parameter("fake_checkin_answer", NO_RESPONSE)
         self.declare_parameter("fake_checkin_delay_s", 5.0)
         self.declare_parameter("dry_run_alert", False)
@@ -74,17 +76,22 @@ class BrainNode(Node):
             self.create_subscription(String, "/grannybot/checkin/gesture", self.on_gesture, 1)
             self.create_subscription(String, "/grannybot/vision/motion_gesture", self.on_motion_gesture, 1)
         self.tilt_id = int(self.get_parameter("camera_tilt_id").value)
-        self.floor_pulse = int(self.get_parameter("camera_floor_pulse").value)
-        self.watch_pulse = int(self.get_parameter("camera_watch_pulse").value)
-        self.tilted = False
         self.tilt_pub = None
+        self.tilt_target_y = float("nan")
+        self.tilt_target_at = float("-inf")
         if self.tilt_id:
-            if not (1 <= self.tilt_id <= 255 and
-                    all(1000 <= pulse <= 2000 for pulse in (self.floor_pulse, self.watch_pulse))):
-                raise ValueError("Invalid camera tilt channel or pulse (allowed: 1000–2000 µs)")
+            if not 1 <= self.tilt_id <= 255:
+                raise ValueError("Invalid camera tilt channel")
             from ros_robot_controller_msgs.msg import SetPWMServoState
+            self.tilt_tracker = TiltTracker(
+                self.get_parameter("camera_tilt_min_pulse").value,
+                self.get_parameter("camera_tilt_max_pulse").value,
+                self.get_parameter("camera_tilt_initial_pulse").value,
+            )
             self.tilt_pub = self.create_publisher(
                 SetPWMServoState, "/ros_robot_controller/pwm_servo/set_state", 10)
+            self.create_subscription(Float32, "/grannybot/vision/person_vertical",
+                                     self.on_vertical, 1)
         self.listener = None
 
         log_dir = self.get_parameter("log_dir").value
@@ -133,19 +140,25 @@ class BrainNode(Node):
 
         threading.Thread(target=work, daemon=True).start()
 
-    def set_camera_tilt(self, floor):
-        if not self.tilt_pub:
+    def on_vertical(self, msg):
+        self.tilt_target_y, self.tilt_target_at = msg.data, self.now()
+
+    def update_camera_tilt(self, now, mode):
+        if self.tilt_pub is None or self.tilt_pub.get_subscription_count() == 0:
+            return
+        if mode not in (WATCH, APPROACH, CHECK_IN):
+            return
+        if self.brain.motion_paused and mode != CHECK_IN:
+            return
+        pulse = self.tilt_tracker.propose(self.tilt_target_y, self.tilt_target_at, now)
+        if pulse is None:
             return
         from ros_robot_controller_msgs.msg import PWMServoState, SetPWMServoState
 
-        if self.tilt_pub.get_subscription_count() == 0:
-            self.get_logger().warn("The camera tilt driver is unavailable")
-            self.tilted = False
-            return
-        pulse = self.floor_pulse if floor else self.watch_pulse
         self.tilt_pub.publish(SetPWMServoState(
-            duration=0.5, state=[PWMServoState(id=[self.tilt_id], position=[pulse])]))
-        self.tilted = floor
+            duration=0.35, state=[PWMServoState(id=[self.tilt_id], position=[pulse])]))
+        self.tilt_tracker.moved(pulse, now)
+        self.get_logger().info(f"Camera tilt adjusted to {pulse} us")
 
     def start_checkin(self):
         incident = self.brain._mode_since
@@ -238,15 +251,10 @@ class BrainNode(Node):
         threading.Thread(target=work, daemon=True).start()
 
     def on_event(self, t: float, mode: str, why: str):
-        if mode == CHECK_IN:
-            self.set_camera_tilt(floor=True)
-        else:
-            if self.gesture_window is not None:
-                self.gesture_window = None
-                self.publish_gesture_window()
-                self.gesture_ready.set()
-            if self.tilted:
-                self.set_camera_tilt(floor=False)
+        if mode != CHECK_IN and self.gesture_window is not None:
+            self.gesture_window = None
+            self.publish_gesture_window()
+            self.gesture_ready.set()
         self.mode_pub.publish(String(data=mode))
         self.get_logger().info(f"MODE {mode}: {why}")
         self.write_log(mode, why)
@@ -284,7 +292,9 @@ class BrainNode(Node):
 
     def on_tick(self):
         with self.lock:
-            self.brain.tick(self.now())
+            now = self.now()
+            self.brain.tick(now)
+            self.update_camera_tilt(now, self.brain.mode)
             if self.gesture_window is not None:
                 self.publish_gesture_window()
             mode = self.brain.mode
