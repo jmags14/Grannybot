@@ -203,7 +203,7 @@ class BrainNode(Node):
             self.gesture_ready.clear()
             self.gesture_result = NO_RESPONSE
             self.gesture_deadline = self.now() + self.gesture_timeout
-            self.gesture_window = HeldGesture()
+            self.gesture_window = HeldGesture(hold_s=1.2, blank_grace_s=0.35, minimum_samples=4)
             self.publish_gesture_window()
             self.get_logger().info("Waiting for a thumbs-up or open palm")
         self.gesture_ready.wait(self.gesture_timeout)

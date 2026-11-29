@@ -90,3 +90,31 @@ def test_tilt_tracker_centers_only_fresh_observations_and_respects_range():
     assert tilt.propose(0.1, 2.2, 2.2) is None
     assert tilt.propose(0.9, 2.6, 2.6) is None
     assert tilt.propose(0.1, 2.6, 2.6) == 1615
+
+
+def test_lower_gesture_scores_still_require_matching_wrist():
+    from types import SimpleNamespace as NS
+    from grannybot_vision.gestures import associated_reply
+
+    def classify(name, score, wrists):
+        result = NS(gestures=[[NS(category_name=name, score=score)]],
+                    hand_landmarks=[[NS(x=0.5, y=0.5)]])
+        return associated_reply(result, wrists, (0, 0, 100, 100), 20,
+                                {"Thumb_Up": 0.55, "Open_Palm": 0.60})
+
+    assert classify("Thumb_Up", 0.58, [(50, 50)]) == "OK"
+    assert classify("Open_Palm", 0.63, [(50, 50)]) == "HELP"
+    assert classify("Thumb_Up", 0.9, [(10, 10)]) == ""
+    assert classify("Thumb_Up", 0.52, [(50, 50)]) == ""
+    assert classify("None", 0.99, [(50, 50)]) == ""
+
+
+def test_checkin_allows_a_brief_miss_but_requires_multiple_matching_frames():
+    hold = HeldGesture(hold_s=1.2, blank_grace_s=0.35, minimum_samples=4)
+    assert hold.update("OK", 0.0) is None
+    assert hold.update("OK", 0.4) is None
+    assert hold.update("", 0.5) is None
+    assert hold.update("OK", 0.7) is None
+    assert hold.update("OK", 1.25) == "OK"
+    assert hold.update("", 1.7) is None
+    assert hold.update("OK", 2.8) is None

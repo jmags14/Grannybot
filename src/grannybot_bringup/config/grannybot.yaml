@@ -16,6 +16,8 @@ grannybot_fall_detector:
     camera_hfov_deg: 120.0           # measure your camera (docs/03 section 7)
     publish_debug: true
     gesture_enabled: true
+    thumbs_up_score: 0.55
+    open_palm_score: 0.60
 
 grannybot_brain:
   ros__parameters:

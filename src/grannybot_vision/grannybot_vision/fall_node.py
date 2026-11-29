@@ -39,6 +39,8 @@ class FallNode(Node):
         p("camera_hfov_deg", 120.0)      # MentorPi camera is very wide; measure yours
         p("publish_debug", True)
         p("gesture_enabled", False)
+        p("thumbs_up_score", 0.55)
+        p("open_palm_score", 0.60)
         g = lambda n: self.get_parameter(n).value  # noqa: E731
 
         self.every_n = int(g("every_n"))
@@ -56,7 +58,7 @@ class FallNode(Node):
         if g("gesture_enabled"):
             from .gestures import GestureRecognizer
             try:
-                self.gesture = GestureRecognizer()
+                self.gesture = GestureRecognizer(g("thumbs_up_score"), g("open_palm_score"))
             except Exception as exc:
                 self.get_logger().error(f"Gesture recognition unavailable: {exc}")
             self.create_subscription(Bool, "/grannybot/checkin/gesture_active",
